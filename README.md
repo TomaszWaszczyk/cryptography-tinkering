@@ -2,7 +2,7 @@
 
 ## Notes
 
-- [Discrete Logarithm Problem & Elliptic Curve DLP](docs/discrete-logarithm.md) with worked examples (`node examples/discrete-log.js`)
+- [Discrete Logarithm Problem & Elliptic Curve DLP](docs/discrete-logarithm.md) with worked examples in JavaScript (`node examples/discrete-log.js`) and Rust (`cd examples/rust && cargo run --release`)
 
 ## Links
 

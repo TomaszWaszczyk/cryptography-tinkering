@@ -1,0 +1,9 @@
+[package]
+name = "discrete-log"
+version = "0.1.0"
+edition = "2021"
+description = "DLP and ECDLP on toy parameters: brute force, baby-step giant-step, Pollard's rho"
+
+[dependencies]
+num-bigint = "0.4"
+num-traits = "0.2"

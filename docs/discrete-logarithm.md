@@ -3,10 +3,11 @@
 Both problems rest on the same idea: one operation is cheap to do and very hard to undo.
 That one-way property is what Diffie-Hellman, ElGamal, DSA, ECDSA, Schnorr and EdDSA are built on.
 
-Runnable code for every example below is in [`examples/discrete-log.js`](../examples/discrete-log.js):
+Runnable code for every example below, in two languages that print the same output:
 
 ```bash
-node examples/discrete-log.js
+node examples/discrete-log.js                 # JavaScript (BigInt, no dependencies)
+cd examples/rust && cargo run --release       # Rust (num-bigint), see examples/rust/src/main.rs
 ```
 
 ---
@@ -80,6 +81,26 @@ Solve `5^x ≡ 21 (mod 23)`. The group order is `n = 22` and `m = ⌈√22⌉ = 
 
 The script runs the same algorithm on `p = 1 000 000 007` and recovers a 30-bit secret in a few milliseconds.
 At that size `√n ≈ 31 600` steps is nothing. At 256 bits it would be 2^128.
+
+### Example: Pollard's rho
+
+Pollard's rho also takes about `√n` steps but needs almost no memory. It walks a pseudo-random sequence
+
+```
+X_i = g^(a_i) · h^(b_i)
+```
+
+and splits the group into three sets. Depending on which set `X` is in, the next step is `X·h`, `X²` or `X·g`, and the exponents `a, b` are updated to match.
+Because the group is finite, the walk eventually cycles; its path is shaped like the letter ρ.
+Floyd's tortoise-and-hare finds the cycle: one pointer moves one step at a time, the other two steps, until `X_i = X_2i`. Then
+
+```
+g^(a_i) h^(b_i) = g^(a_2i) h^(b_2i)   ⇒   x = (a_i − a_2i) / (b_2i − b_i)   (mod n)
+```
+
+Dividing mod `n` requires `n` to be prime, so the script works in a prime-order subgroup: the safe prime `p = 2q + 1 = 2 000 000 579` with `g = 4` of order `q = 1 000 000 289`.
+It recovers a 30-bit secret in about 32 000 steps (`√q ≈ 31 600`) while storing only a few numbers.
+The same function, given point addition instead of multiplication, solves the toy ECDLP below. Pollard's rho is the best known attack on well-chosen elliptic curves.
 
 ### Where it is used: Diffie-Hellman
 

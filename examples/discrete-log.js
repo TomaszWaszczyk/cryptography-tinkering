@@ -121,6 +121,64 @@ function pointOrder(curve, G) {
   return n;
 }
 
+// ---------- Pollard's rho (generic: works for Z_p^* and elliptic curves) ----------
+// Same O(sqrt(n)) time as BSGS but O(1) memory. Walk a pseudo-random sequence
+// X_i = g^(a_i) * h^(b_i) and look for a collision X_i = X_2i (Floyd's tortoise and hare).
+// From g^(a_i) h^(b_i) = g^(a_2i) h^(b_2i) and h = g^x:
+//   x = (a_i - a_2i) / (b_2i - b_i)  (mod n)       -- needs n prime so we can divide.
+//
+// group: { op(X, Y), pow(X, k), eq(X, Y), id, part(X) -> 0|1|2 }
+function pollardRho(group, g, h, n, { maxTries = 20 } = {}) {
+  const { op, pow, eq } = group;
+
+  // One step of the walk. The group is split into 3 sets by part(X):
+  //   S0: X * h  (b + 1)    S1: X^2  (2a, 2b)    S2: X * g  (a + 1)
+  const step = ([X, a, b]) => {
+    switch (group.part(X)) {
+      case 0: return [op(X, h), a, mod(b + 1n, n)];
+      case 1: return [op(X, X), mod(2n * a, n), mod(2n * b, n)];
+      default: return [op(X, g), mod(a + 1n, n), b];
+    }
+  };
+
+  for (let t = 0; t < maxTries; t++) {
+    // Random-ish starting point X_0 = g^a0 * h^b0 (a different one on each retry).
+    const a0 = BigInt(1 + t * 7) % n, b0 = BigInt(3 + t * 11) % n;
+    let tortoise = [op(pow(g, a0), pow(h, b0)), a0, b0];
+    let hare = tortoise;
+    let steps = 0;
+    do {
+      tortoise = step(tortoise);
+      hare = step(step(hare));
+      steps++;
+    } while (!eq(tortoise[0], hare[0]));
+
+    const [, a1, b1] = tortoise;
+    const [, a2, b2] = hare;
+    const db = mod(b2 - b1, n);
+    if (db === 0n) continue; // useless collision, retry from another start
+    const x = mod((a1 - a2) * modInv(db, n), n);
+    if (eq(pow(g, x), h)) return { x, steps, tries: t + 1 };
+  }
+  return null;
+}
+
+// Adapter: multiplicative group Z_p^*
+const zpGroup = (p) => ({
+  op: (X, Y) => (X * Y) % p,
+  pow: (X, k) => modPow(X, k, p),
+  eq: (X, Y) => X === Y,
+  part: (X) => Number(X % 3n),
+});
+
+// Adapter: elliptic curve points (written additively: op = +, pow = scalar mul)
+const ecGroup = (curve) => ({
+  op: curve.add,
+  pow: (P, k) => curve.mul(k, P),
+  eq: curve.eq,
+  part: (P) => (P === INF ? 0 : Number(P.x % 3n)),
+});
+
 const fmt = (P) => (P === INF ? 'O (infinity)' : `(${P.x}, ${P.y})`);
 
 // ======================= Demo =======================
@@ -177,6 +235,27 @@ console.log('\n=== 2b. ECDH on the toy curve ===');
   const A = curve.mul(a, G), B = curve.mul(b, G);
   console.log(`Alice A = aG = ${fmt(A)}, Bob B = bG = ${fmt(B)}`);
   console.log(`shared: aB = ${fmt(curve.mul(a, B))}, bA = ${fmt(curve.mul(b, A))}`);
+}
+
+console.log('\n=== 2c. Pollard\'s rho (DLP and ECDLP) ===');
+{
+  // DLP in a prime-order subgroup: p = 2q + 1 is a safe prime, g = 4 has order q.
+  const q = 1000000289n, p = 2n * q + 1n, g = 4n, secret = 987654321n;
+  const h = modPow(g, secret, p);
+  console.time('rho in Z_p^*');
+  const r = pollardRho(zpGroup(p), g, h, q);
+  console.timeEnd('rho in Z_p^*');
+  console.log(`p = ${p}, subgroup order q = ${q}, h = ${h}`);
+  console.log(`recovered x = ${r.x} after ${r.steps} steps (try ${r.tries}); sqrt(q) ≈ ${isqrtCeil(q)}`);
+  console.log('memory used: a few numbers, vs a ~31 600-entry table for BSGS');
+}
+{
+  // ECDLP on the toy curve (n = 19 is prime).
+  const curve = makeCurve(2n, 2n, 17n);
+  const G = { x: 5n, y: 1n };
+  const Q = curve.mul(9n, G);
+  const r = pollardRho(ecGroup(curve), G, Q, 19n);
+  console.log(`toy curve: Q = ${fmt(Q)}, rho -> k = ${r.x} after ${r.steps} steps (try ${r.tries})`);
 }
 
 console.log('\n=== 3. secp256k1 (real size): kG is instant, recovering k is infeasible ===');
